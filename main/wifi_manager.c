@@ -7,7 +7,7 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 
-static const char *TAG = "wifi";
+static const char *TAG = "uplink";
 
 /* Wait between reconnect attempts. Reconnecting at once keeps the radio
  * scanning, and in AP+STA mode that makes the setup AP hard to use. */
@@ -93,11 +93,16 @@ esp_err_t wifi_manager_start(const wifi_credentials_t *creds)
         strlcpy((char *)wc.sta.password, creds->password, sizeof(wc.sta.password));
         wc.sta.threshold.authmode =
             creds->password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        /* A home can have several access points with one name. Look at all of
+         * them and take the strongest; the default is the first one heard. */
+        wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+        wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
         strlcpy(s_ssid, creds->ssid, sizeof(s_ssid));
     }
 
     ESP_ERROR_CHECK(esp_wifi_start());
+    esp_wifi_set_ps(WIFI_PS_NONE);      /* no naps: there is power enough */
     esp_wifi_set_max_tx_power(CONFIG_THEA_WIFI_TX_DBM * 4);   /* 0.25 dBm units */
 
     ESP_LOGI(TAG, "Setup AP '%s' on 192.168.4.1%s%s%s", CONFIG_THEA_AP_SSID,
