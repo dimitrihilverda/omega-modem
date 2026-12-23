@@ -114,7 +114,7 @@ MiamiDX then starts and connects with Workbench, and writes a report to `USB:int
 | Status page: *USB host not connected* | TheA1200 does not see the board. Try another port or cable |
 | *From Amiga* stays 0 | Did you start the *Workbench + Internet* item? TheA1200's normal Workbench has no serial port. Test with `Echo >SER: "hello"` |
 | Bytes arrive, but PPP stays in *establish* | MiamiDX is probably running a dial script: turn *Null modem* and *Use CD* on |
-| MiamiDX does not start at all | Switch FPU JIT off in amiberry. With JIT for both CPU and FPU it did not start here; with JIT for the CPU only it did |
+| MiamiDX does not start at all | Try it with JIT off in amiberry first. It has also run here with JIT on for both CPU and FPU, so JIT can be switched on again (F10) once it is online |
 | Downloads or radio stall for seconds | Use this version of the modem and `serial_direct=true` in the .cfg (it is in the supplied menu item). Without it the emulator throws away waiting data when the Amiga is busy |
 | *Dropped* keeps rising | The emulator is not reading the port |
 
