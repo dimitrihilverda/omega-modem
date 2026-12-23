@@ -10,6 +10,7 @@
 
 #if CONFIG_THEA_TRANSPORT_USB_JTAG
 #include "driver/usb_serial_jtag.h"
+#include "soc/rtc_cntl_reg.h"
 #else
 #include "driver/uart.h"
 #endif
@@ -38,6 +39,13 @@ static void          *s_cb_ctx;
 
 esp_err_t serial_transport_init(void)
 {
+    /* This USB unit resets the chip, even into its loader, when the host moves
+     * DTR and RTS in a certain order. That is meant for flashing, but an
+     * emulator that closes and reopens the port does it too, and then the modem
+     * is gone until the power goes off. So not while we run: to flash, hold BOOT
+     * while plugging in. */
+    REG_SET_BIT(RTC_CNTL_USB_CONF_REG, RTC_CNTL_USB_RESET_DISABLE);
+
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     cfg.rx_buffer_size = RX_RING_SIZE;
     cfg.tx_buffer_size = TX_RING_SIZE;

@@ -6,6 +6,7 @@
  * page replaces the USB log, which can no longer share the PPP port.
  *
  * Built on thea1200_esp_wifi by DIYTechnologist (MIT); see README.md. */
+#include "mdns.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
@@ -38,6 +39,10 @@ void app_main(void)
     configuration_load_wifi(&creds);
     ESP_ERROR_CHECK(wifi_manager_start(&creds));
     web_portal_start();
+    if (mdns_init() == ESP_OK) {            /* http://omega-modem.local */
+        mdns_hostname_set("omega-modem");
+        mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+    }
 
     ESP_ERROR_CHECK(serial_transport_init());
     ESP_ERROR_CHECK(ppp_server_start());
