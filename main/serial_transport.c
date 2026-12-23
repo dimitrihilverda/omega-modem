@@ -145,6 +145,7 @@ bool serial_transport_host_connected(void)
  * Never faster than the line, because what does not fit piles up on the way. */
 #define RATE_MIN        2500            /* bytes per second */
 #define RATE_STEP       300             /* faster by this, every second */
+#define RATE_CREEP      40              /* and by this near the speed that was too much */
 
 static uint32_t line_rate(void)
 {
@@ -155,7 +156,7 @@ static uint32_t line_rate(void)
 static void tx_task(void *arg)
 {
     static uint8_t buf[512];
-    uint32_t rate = line_rate(), xoffs = 0;
+    uint32_t rate = line_rate() * 6 / 10, xoffs = 0, known = line_rate();
     int64_t last = esp_timer_get_time(), cut = 0, up = last;
     float budget = 0;
     for (;;) {
@@ -169,11 +170,12 @@ static void tx_task(void *arg)
                 up = now;
                 if (now - cut > 500000) {       /* one cut for one overflow */
                     cut = now;
+                    known = rate * 85 / 100;
                     rate = rate * 7 / 10;
                 }
             } else if (now - up > 1000000) {
                 up = now;
-                rate += RATE_STEP;
+                rate += rate < known ? RATE_STEP : RATE_CREEP;
             }
             if (rate > line_rate()) {
                 rate = line_rate();
@@ -216,7 +218,8 @@ static void tx_task(void *arg)
         if (s_tx_flush) {           /* the port was opened: start clean */
             while (xStreamBufferReceive(s_tx, buf, sizeof(buf), 0) > 0) {}
             tud_cdc_n_write_clear(0);
-            rate = line_rate();
+            known = line_rate();
+            rate = known * 6 / 10;
             s_tx_flush = false;
         }
     }

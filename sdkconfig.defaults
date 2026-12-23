@@ -35,6 +35,9 @@ CONFIG_LWIP_ENABLE_LCP_ECHO=y
 CONFIG_LWIP_LCP_ECHOINTERVAL=5
 CONFIG_LWIP_LCP_MAXECHOFAILS=60
 CONFIG_LWIP_PPP_NOTIFY_PHASE_SUPPORT=y
+# No Van Jacobson header compression. It saves 35 bytes per packet, but after one
+# lost packet the Amiga cannot read the ones behind it either: seconds of silence.
+CONFIG_LWIP_PPP_VJ_HEADER_COMPRESSION=n
 
 # --- Routing / NAPT ----------------------------------------------------------
 CONFIG_LWIP_IP_FORWARD=y
