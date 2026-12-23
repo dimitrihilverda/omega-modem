@@ -48,10 +48,13 @@ static void          *s_cb_ctx;
 #define ATTACH_MS       1500
 /* A baud rate no Amiga program uses: into the loader, to flash without BOOT. */
 #define LOADER_BAUD     1234
+/* What may wait for the Amiga, see tx_task. */
+#define TX_QUEUE_SIZE   (24 * 1024)     /* about 2 s at 115200 baud */
 
 static SemaphoreHandle_t s_rx;
 static volatile bool     s_loader;
 static volatile bool     s_tx_flush;
+static StreamBufferHandle_t s_tx;
 
 void serial_transport_early(void)
 {
@@ -130,11 +133,9 @@ bool serial_transport_host_connected(void)
  * while it waits it hears nothing, not even the acknowledgements, and downloads
  * come to a halt. So a write only puts the bytes in a queue, and a task of its
  * own hands them over at the speed the Amiga reads. */
-#define TX_QUEUE_SIZE   (24 * 1024)     /* about 2 s at 115200 baud */
 #define FRAME_MAX       3100            /* 1500 bytes with everything escaped */
 #define PPP_FLAG        0x7e            /* ends every frame, never inside one */
 
-static StreamBufferHandle_t s_tx;
 
 static void tx_task(void *arg)
 {
