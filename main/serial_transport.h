@@ -15,6 +15,8 @@ typedef void (*serial_rx_cb_t)(const uint8_t *data, size_t len, void *ctx);
  *   USB-Serial/JTAG  the S3's own USB port (CDC-ACM on the host); baud rate is
  *                    meaningless there, XON/XOFF is handled in software.
  *   UART             8N1, no RTS/CTS, hardware XON/XOFF, as in upstream. */
+/* First thing after power up: take the loader's serial port off the bus. */
+void serial_transport_early(void);
 esp_err_t serial_transport_init(void);
 
 /* Start the RX task; every received chunk is handed to cb(data,len,ctx). */

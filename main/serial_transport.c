@@ -8,9 +8,13 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
-#if CONFIG_THEA_TRANSPORT_USB_JTAG
-#include "driver/usb_serial_jtag.h"
+#if CONFIG_THEA_TRANSPORT_USB
+#include "freertos/semphr.h"
+#include "tinyusb.h"
+#include "tinyusb_default_config.h"
+#include "tinyusb_cdc_acm.h"
 #include "soc/rtc_cntl_reg.h"
+#include "soc/usb_serial_jtag_reg.h"
 #else
 #include "driver/uart.h"
 #endif
@@ -27,41 +31,98 @@ static const char *TAG = "serial";
 static serial_rx_cb_t s_cb;
 static void          *s_cb_ctx;
 
-#if CONFIG_THEA_TRANSPORT_USB_JTAG
+#if CONFIG_THEA_TRANSPORT_USB
 /* ------------------------------------------------------------------------ */
-/* Native USB (USB-Serial/JTAG)                                             */
+/* Native USB: the USB-OTG unit with TinyUSB, as CDC-ACM                    */
 /* ------------------------------------------------------------------------ */
+/* Not the USB-Serial/JTAG unit, which is a serial port by itself: the host can
+ * reset the chip through that, even into its loader, by moving DTR and RTS in a
+ * certain order. An emulator that closes and reopens the port does so, and then
+ * the modem was gone until the power went off. */
 
 /* How long a write may wait while the host is not draining the endpoint, and
  * how long an XOFF from the Amiga may hold us before we carry on anyway. */
 #define TX_WAIT_MS      50
 #define XOFF_MAX_MS     2000
+/* When to appear on the bus, counted from power up. An OMEGA-Floppy on the same
+ * TheA1200 comes at 4 s, so that the modem always gets the lowest number. */
+#define ATTACH_MS       1500
+/* A baud rate no Amiga program uses: into the loader, to flash without BOOT. */
+#define LOADER_BAUD     1234
+
+static SemaphoreHandle_t s_rx;
+static volatile bool     s_loader;
+
+void serial_transport_early(void)
+{
+    /* the loader has put the JTAG serial port on the bus: off with it */
+    CLEAR_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_USB_PAD_ENABLE);
+}
+
+static void to_loader(void)
+{
+    tud_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(100));
+    SET_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_USB_PAD_ENABLE);
+    CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL |
+                        RTC_CNTL_SW_USB_PHY_SEL | RTC_CNTL_USB_PAD_ENABLE);
+    REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+    SET_PERI_REG_MASK(RTC_CNTL_OPTIONS0_REG, RTC_CNTL_SW_SYS_RST);
+    for (;;) {}
+}
+
+static void on_rx(int itf, cdcacm_event_t *event)
+{
+    xSemaphoreGive(s_rx);
+}
+
+static void on_line_state(int itf, cdcacm_event_t *event)
+{
+    static bool was;
+    bool dtr = event->line_state_changed_data.dtr;
+    if (dtr && !was) {
+        tud_cdc_n_write_clear(0);   /* opened: nothing of a session before */
+        g_status.xoff = false;
+    }
+    was = dtr;
+}
+
+static void on_line_coding(int itf, cdcacm_event_t *event)
+{
+    if (event->line_coding_changed_data.p_line_coding->bit_rate == LOADER_BAUD) {
+        s_loader = true;
+        xSemaphoreGive(s_rx);
+    }
+}
 
 esp_err_t serial_transport_init(void)
 {
-    /* This USB unit resets the chip, even into its loader, when the host moves
-     * DTR and RTS in a certain order. That is meant for flashing, but an
-     * emulator that closes and reopens the port does it too, and then the modem
-     * is gone until the power goes off. So not while we run: to flash, hold BOOT
-     * while plugging in. */
-    REG_SET_BIT(RTC_CNTL_USB_CONF_REG, RTC_CNTL_USB_RESET_DISABLE);
-
-    usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    cfg.rx_buffer_size = RX_RING_SIZE;
-    cfg.tx_buffer_size = TX_RING_SIZE;
-    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
-    ESP_LOGI(TAG, "PPP on native USB (USB-Serial/JTAG, CDC-ACM)");
+    s_rx = xSemaphoreCreateBinary();
+    int64_t left = ATTACH_MS - esp_timer_get_time() / 1000;
+    if (left > 0) {
+        vTaskDelay(pdMS_TO_TICKS(left));
+    }
+    const tinyusb_config_t cfg = TINYUSB_DEFAULT_CONFIG();
+    const tinyusb_config_cdcacm_t acm = {
+        .cdc_port = TINYUSB_CDC_ACM_0,
+        .callback_rx = on_rx,
+        .callback_line_state_changed = on_line_state,
+        .callback_line_coding_changed = on_line_coding,
+    };
+    ESP_ERROR_CHECK(tinyusb_cdcacm_init(&acm));
+    ESP_ERROR_CHECK(tinyusb_driver_install(&cfg));
+    ESP_LOGI(TAG, "PPP on native USB (CDC-ACM)");
     return ESP_OK;
 }
 
 bool serial_transport_host_connected(void)
 {
-    return usb_serial_jtag_is_connected();
+    return tud_mounted();
 }
 
 int serial_transport_write(const uint8_t *data, size_t len)
 {
-    if (!usb_serial_jtag_is_connected()) {
+    if (!tud_mounted()) {
         g_status.usb_tx_dropped += len;
         return 0;
     }
@@ -75,13 +136,18 @@ int serial_transport_write(const uint8_t *data, size_t len)
     }
 
     size_t done = 0;
+    until = esp_timer_get_time() + TX_WAIT_MS * 1000;
     while (done < len) {
-        int w = usb_serial_jtag_write_bytes(data + done, len - done,
-                                            pdMS_TO_TICKS(TX_WAIT_MS));
-        if (w <= 0) {
+        size_t w = tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, data + done, len - done);
+        tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
+        done += w;
+        if (w) {
+            until = esp_timer_get_time() + TX_WAIT_MS * 1000;
+        } else if (esp_timer_get_time() > until) {
             break;      /* host stopped reading: drop the rest */
+        } else {
+            vTaskDelay(1);
         }
-        done += (size_t)w;
     }
     g_status.usb_tx_bytes += done;
     g_status.usb_tx_dropped += len - done;
@@ -90,7 +156,15 @@ int serial_transport_write(const uint8_t *data, size_t len)
 
 static int transport_read(uint8_t *buf, size_t cap, TickType_t wait)
 {
-    return usb_serial_jtag_read_bytes(buf, cap, wait);
+    size_t n = 0;
+    if (s_loader) {
+        to_loader();
+    }
+    if (tinyusb_cdcacm_read(TINYUSB_CDC_ACM_0, buf, cap, &n) == ESP_OK && n) {
+        return (int)n;
+    }
+    xSemaphoreTake(s_rx, wait);
+    return 0;
 }
 
 /* Strip XON/XOFF out of the stream and track them. Inside PPP frames these

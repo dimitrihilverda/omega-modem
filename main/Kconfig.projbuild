@@ -2,16 +2,16 @@ menu "OMEGA PPP Modem (THEA1200)"
 
     choice THEA_TRANSPORT
         prompt "Serial transport the THEA1200 talks PPP over"
-        default THEA_TRANSPORT_USB_JTAG
+        default THEA_TRANSPORT_USB
         help
-            USB-Serial/JTAG: the S3's own USB-C port, as on the XIAO ESP32-S3,
+            Native USB: the S3's own USB-C port, as on the XIAO ESP32-S3,
             the ESP32-S3 SuperMini and boards without a USB bridge chip. It
-            enumerates as CDC-ACM (303a:1001), which the THEA1200 kernel
+            enumerates as CDC-ACM (303a:4001), which the THEA1200 kernel
             supports. UART: a devkit whose USB-C goes through a bridge chip
             such as the CH343 (the original thea1200_esp_wifi setup).
 
-        config THEA_TRANSPORT_USB_JTAG
-            bool "Native USB (USB-Serial/JTAG)"
+        config THEA_TRANSPORT_USB
+            bool "Native USB (CDC-ACM)"
         config THEA_TRANSPORT_UART
             bool "UART to an onboard USB bridge chip"
     endchoice

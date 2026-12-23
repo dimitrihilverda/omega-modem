@@ -1,7 +1,7 @@
 /* OMEGA PPP Modem: Wi-Fi for TheA1200 over the ESP32-S3's native USB.
  *
  * The THEA1200 runs MiamiDX on serial.device; amiberry maps that to
- * /dev/ttyACM0, which is this board's USB-Serial/JTAG port. We answer PPP
+ * /dev/ttyACM0, which is this board's own USB port. We answer PPP
  * there and NAT the Amiga's traffic onto Wi-Fi. A setup AP with a status
  * page replaces the USB log, which can no longer share the PPP port.
  *
@@ -24,6 +24,7 @@ static const char *TAG = "main";
 
 void app_main(void)
 {
+    serial_transport_early();
     status_log_init();
 
     esp_err_t err = nvs_flash_init();
