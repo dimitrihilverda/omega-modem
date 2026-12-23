@@ -174,7 +174,7 @@ static esp_err_t h_status(httpd_req_t *req)
         "\",\"wifi\":%s,\"ip\":\"%s\",\"rssi\":%d,\"usb_host\":%s,"
         "\"ppp_up\":%s,\"peer\":\"%s\",\"phase\":\"%s\",\"sessions\":%lu,"
         "\"rx\":%lu,\"tx\":%lu,\"dropped\":%lu,\"xoff\":%s,\"xoff_count\":%lu,"
-        "\"last_rx\":%ld,\"uptime\":%lld,\"hex\":\"",
+        "\"last_rx\":%ld,\"heap\":%lu,\"uptime\":%lld,\"hex\":\"",
         wifi_manager_is_connected() ? "true" : "false", ip, wifi_manager_rssi(),
         serial_transport_host_connected() ? "true" : "false",
         g_status.ppp_up ? "true" : "false", CONFIG_THEA_PPP_PEER_IP,
@@ -182,7 +182,8 @@ static esp_err_t h_status(httpd_req_t *req)
         (unsigned long)g_status.ppp_sessions,
         (unsigned long)g_status.usb_rx_bytes, (unsigned long)g_status.usb_tx_bytes,
         (unsigned long)g_status.usb_tx_dropped, g_status.xoff ? "true" : "false",
-        (unsigned long)g_status.xoff_count, last, (long long)(now / 1000000));
+        (unsigned long)g_status.xoff_count, last,
+        (unsigned long)esp_get_free_heap_size(), (long long)(now / 1000000));
 
     uint8_t rx[256];
     size_t n = status_rx_copy(rx, sizeof(rx));

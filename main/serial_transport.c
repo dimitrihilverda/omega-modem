@@ -49,7 +49,7 @@ static void          *s_cb_ctx;
 /* A baud rate no Amiga program uses: into the loader, to flash without BOOT. */
 #define LOADER_BAUD     1234
 /* What may wait for the Amiga, see tx_task. */
-#define TX_QUEUE_SIZE   (24 * 1024)     /* about 2 s at 115200 baud */
+#define TX_QUEUE_SIZE   (40 * 1024)     /* a TCP window of 32 KB, escaped */
 
 static SemaphoreHandle_t s_rx;
 static volatile bool     s_loader;
