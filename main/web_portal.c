@@ -154,6 +154,13 @@ static esp_err_t h_scan(httpd_req_t *req)
     }
     wifi_scan_config_t sc = { .show_hidden = false };
     esp_err_t err = esp_wifi_scan_start(&sc, true);
+    /* The radio refuses to scan while it tries to join the home network. Stop
+     * that try; the Wi-Fi manager starts a new one by itself. */
+    for (int i = 0; i < 5 && err == ESP_ERR_WIFI_STATE; i++) {
+        esp_wifi_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(200));
+        err = esp_wifi_scan_start(&sc, true);
+    }
     uint16_t count = 20;
     wifi_ap_record_t *recs = calloc(count, sizeof(*recs));
     if (err == ESP_OK && recs) {
