@@ -95,7 +95,7 @@ Echo >>S:User-Startup "Run >NIL: <NIL: Execute S:Internet-Start"
 ```
 
 MiamiDX then starts and connects with Workbench, and writes a report to `USB:internet-log.txt`.
-`Execute S:Connect` connects again later. These scripts were tested in WinUAE, not yet on TheA1200.
+`Execute S:Connect` connects again later. On a real TheA1200 it goes online by itself with Workbench.
 
 ## Software that uses it
 
