@@ -13,6 +13,9 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_app_desc.h"
+#include "lwip/sockets.h"
 
 static const char *TAG = "web";
 
@@ -86,6 +89,8 @@ static const char PAGE[] =
 "<input id=pass name=pass type=password placeholder='Password (empty = open network)' maxlength=63>"
 "<label><input type=checkbox onchange=\"pass.type=this.checked?'text':'password'\">Show the password</label>"
 "<button class=go>Save and restart</button></form></section>"
+"<section><h2>Update</h2><p>Version <b id=ver></b>. Choose <b>omega-modem-app.bin</b>. The network settings stay.</p>"
+"<input id=fw type=file accept=.bin><button class=go type=button onclick=update(this)>Update and restart</button><p id=upd></p></section>"
 "<section><h2>Last bytes from the Amiga (hex)</h2><pre id=hex></pre></section>"
 "<section><h2>Log</h2><pre id=log></pre></section>"
 "</main><script>"
@@ -103,11 +108,14 @@ static const char PAGE[] =
 "+row('Uptime',s.uptime+' s');"
 "dot.title=s.wifi?'Wi-Fi '+s.rssi+' dBm':'';sig.textContent=s.wifi?s.rssi+' dBm':'';"
 "dot.className=s.wifi?'on':'';sub.innerHTML='TheA1200 &middot; '+(s.ppp_up?'Amiga online':s.wifi?'waiting for the Amiga':'no Wi-Fi');"
-"st.innerHTML=h;hex.textContent=s.hex;log.textContent=s.log;log.scrollTop=1e9}catch(e){}}"
+"ver.textContent=s.version;st.innerHTML=h;hex.textContent=s.hex;log.textContent=s.log;log.scrollTop=1e9}catch(e){}}"
 "async function scan(){nets.innerHTML='<option>Searching&hellip;</option>';"
 "try{const l=await(await fetch('/scan')).json();nets.innerHTML='<option value=\"\">Choose a network ('+l.length+')</option>'+"
 "l.map(n=>'<option value=\"'+esc(n.ssid).replace(/\"/g,'&quot;')+'\">'+esc(n.ssid)+' ('+n.rssi+' dBm'+(n.open?', open':'')+')</option>').join('')}"
 "catch(e){nets.innerHTML='<option>Search failed</option>'}}"
+"async function update(b){const f=fw.files[0];if(!f)return;b.disabled=true;upd.textContent='Sending, do not switch off...';"
+"try{const r=await fetch('/update',{method:'POST',headers:{'X-Omega':'1'},body:f});upd.textContent=await r.text()}"
+"catch(e){upd.textContent='Failed: '+e.message}b.disabled=false}"
 "poll();setInterval(poll,2000)</script></body></html>";
 
 /* Append s to out as JSON string content. Returns the new length. */
@@ -158,7 +166,8 @@ static esp_err_t h_status(httpd_req_t *req)
     int64_t now = esp_timer_get_time();
     long last = g_status.last_rx_us ? (long)((now - g_status.last_rx_us) / 1000000) : -1;
 
-    size_t p = (size_t)snprintf(out, cap, "{\"ssid\":\"");
+    size_t p = (size_t)snprintf(out, cap, "{\"version\":\"%s\",\"ssid\":\"",
+        esp_app_get_description()->version);
     const char *ssid = wifi_manager_ssid();
     p = json_esc(out, p, cap, ssid, strlen(ssid));
     p += (size_t)snprintf(out + p, cap - p,
@@ -285,6 +294,15 @@ static void restart_cb(void *arg)
     esp_restart();
 }
 
+static void restart_soon(void)
+{
+    static esp_timer_handle_t t;
+    const esp_timer_create_args_t a = { .callback = restart_cb, .name = "restart" };
+    if (!t && esp_timer_create(&a, &t) == ESP_OK) {
+        esp_timer_start_once(t, 1500 * 1000);
+    }
+}
+
 static esp_err_t h_wifi(httpd_req_t *req)
 {
     char body[512];
@@ -318,11 +336,70 @@ static esp_err_t h_wifi(httpd_req_t *req)
         "<p>Saved. The modem restarts and joins the network. "
         "This page stays available on the network " CONFIG_THEA_AP_SSID
         " at 192.168.4.1.");
-    static esp_timer_handle_t t;
-    const esp_timer_create_args_t a = { .callback = restart_cb, .name = "restart" };
-    if (!t && esp_timer_create(&a, &t) == ESP_OK) {
-        esp_timer_start_once(t, 1500 * 1000);
+    restart_soon();
+    return ESP_OK;
+}
+
+/* The program over Wi-Fi: the body is omega-modem-app.bin. Only from the home
+ * network, because everyone nearby knows the password of our own, and only with
+ * a header that a page of another site cannot send. */
+static esp_err_t h_update(httpd_req_t *req)
+{
+    char h[4];
+    struct sockaddr_in6 me;
+    socklen_t ml = sizeof(me);
+    esp_netif_ip_info_t sta;
+    esp_netif_t *n = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    bool home = n && esp_netif_get_ip_info(n, &sta) == ESP_OK && sta.ip.addr &&
+                getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&me, &ml) == 0;
+    if (home) {
+        uint32_t ip = me.sin6_family == AF_INET ? ((struct sockaddr_in *)&me)->sin_addr.s_addr
+                                                : me.sin6_addr.un.u32_addr[3];
+        home = ip == sta.ip.addr;
     }
+    if (!home || httpd_req_get_hdr_value_str(req, "X-Omega", h, sizeof(h)) != ESP_OK) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        return httpd_resp_sendstr(req, "Updates work only from your own network.");
+    }
+    const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
+    esp_ota_handle_t ota;
+    static char buf[2048];
+    int left = req->content_len;
+    esp_err_t err = !part || left < 100000 || left > (int)part->size ? ESP_ERR_INVALID_SIZE
+                    : esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &ota);
+    bool begun = err == ESP_OK;
+    for (int quiet = 0; err == ESP_OK && left > 0;) {
+        int got = httpd_req_recv(req, buf, left < (int)sizeof(buf) ? left : (int)sizeof(buf));
+        if (got == HTTPD_SOCK_ERR_TIMEOUT && ++quiet < 4) {
+            continue;
+        }
+        if (got <= 0) {
+            err = ESP_FAIL;
+            break;
+        }
+        quiet = 0;
+        left -= got;
+        err = esp_ota_write(ota, buf, got);
+    }
+    if (err == ESP_OK) {
+        begun = false;
+        err = esp_ota_end(ota);         /* checks the whole image */
+    }
+    if (begun) {
+        esp_ota_abort(ota);
+    }
+    if (err == ESP_OK) {
+        err = esp_ota_set_boot_partition(part);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Update refused: %s", esp_err_to_name(err));
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_hdr(req, "Connection", "close");
+        httpd_resp_sendstr(req, "Not updated: the file is not complete or not for this modem.");
+        return ESP_FAIL;                /* the rest of the body is still on its way */
+    }
+    httpd_resp_sendstr(req, "Updated. The modem restarts. Switch TheA1200 off and on afterwards.");
+    restart_soon();
     return ESP_OK;
 }
 
@@ -341,6 +418,7 @@ esp_err_t web_portal_start(void)
         { .uri = "/status", .method = HTTP_GET,  .handler = h_status },
         { .uri = "/scan",   .method = HTTP_GET,  .handler = h_scan },
         { .uri = "/wifi",   .method = HTTP_POST, .handler = h_wifi },
+        { .uri = "/update", .method = HTTP_POST, .handler = h_update },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);

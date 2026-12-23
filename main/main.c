@@ -26,6 +26,7 @@ void app_main(void)
 {
     serial_transport_early();
     status_log_init();
+    esp_log_level_set("wifi", ESP_LOG_WARN);   /* some routers fill the log with channel news */
 
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {

@@ -40,6 +40,9 @@ CONFIG_LWIP_PPP_NOTIFY_PHASE_SUPPORT=y
 CONFIG_LWIP_IP_FORWARD=y
 CONFIG_LWIP_IPV4_NAPT=y
 
+# --- TCP/IP task -------------------------------------------------------------
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+
 # --- Web page ----------------------------------------------------------------
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 

@@ -10,6 +10,7 @@
 
 #if CONFIG_THEA_TRANSPORT_USB
 #include "freertos/semphr.h"
+#include "freertos/stream_buffer.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tinyusb_cdc_acm.h"
@@ -40,9 +41,7 @@ static void          *s_cb_ctx;
  * certain order. An emulator that closes and reopens the port does so, and then
  * the modem was gone until the power went off. */
 
-/* How long a write may wait while the host is not draining the endpoint, and
- * how long an XOFF from the Amiga may hold us before we carry on anyway. */
-#define TX_WAIT_MS      50
+/* How long an XOFF from the Amiga may hold us before we carry on anyway. */
 #define XOFF_MAX_MS     2000
 /* When to appear on the bus, counted from power up. An OMEGA-Floppy on the same
  * TheA1200 comes at 4 s, so that the modem always gets the lowest number. */
@@ -52,6 +51,7 @@ static void          *s_cb_ctx;
 
 static SemaphoreHandle_t s_rx;
 static volatile bool     s_loader;
+static volatile bool     s_tx_flush;
 
 void serial_transport_early(void)
 {
@@ -81,7 +81,7 @@ static void on_line_state(int itf, cdcacm_event_t *event)
     static bool was;
     bool dtr = event->line_state_changed_data.dtr;
     if (dtr && !was) {
-        tud_cdc_n_write_clear(0);   /* opened: nothing of a session before */
+        s_tx_flush = true;      /* opened: nothing of a session before */
         g_status.xoff = false;
     }
     was = dtr;
@@ -95,9 +95,15 @@ static void on_line_coding(int itf, cdcacm_event_t *event)
     }
 }
 
+static void tx_task(void *arg);
+
 esp_err_t serial_transport_init(void)
 {
     s_rx = xSemaphoreCreateBinary();
+    s_tx = xStreamBufferCreate(TX_QUEUE_SIZE, 1);
+    if (!s_rx || !s_tx || xTaskCreate(tx_task, "ppp_tx", 3072, NULL, 9, NULL) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
     int64_t left = ATTACH_MS - esp_timer_get_time() / 1000;
     if (left > 0) {
         vTaskDelay(pdMS_TO_TICKS(left));
@@ -120,38 +126,69 @@ bool serial_transport_host_connected(void)
     return tud_mounted();
 }
 
-int serial_transport_write(const uint8_t *data, size_t len)
+/* PPP writes from the TCP/IP task. That task must never wait for the Amiga:
+ * while it waits it hears nothing, not even the acknowledgements, and downloads
+ * come to a halt. So a write only puts the bytes in a queue, and a task of its
+ * own hands them over at the speed the Amiga reads. */
+#define TX_QUEUE_SIZE   (24 * 1024)     /* about 2 s at 115200 baud */
+#define FRAME_MAX       3100            /* 1500 bytes with everything escaped */
+#define PPP_FLAG        0x7e            /* ends every frame, never inside one */
+
+static StreamBufferHandle_t s_tx;
+
+static void tx_task(void *arg)
 {
-    if (!tud_mounted()) {
-        g_status.usb_tx_dropped += len;
-        return 0;
-    }
-
-    /* Honour XOFF from the Amiga's serial.device. On a real UART the S3
-     * hardware does this; on USB we have to. Never wait forever: a lost XON
-     * must not wedge the link. */
-    int64_t until = esp_timer_get_time() + (int64_t)XOFF_MAX_MS * 1000;
-    while (g_status.xoff && esp_timer_get_time() < until) {
-        vTaskDelay(pdMS_TO_TICKS(2));
-    }
-
-    size_t done = 0;
-    until = esp_timer_get_time() + TX_WAIT_MS * 1000;
-    while (done < len) {
-        size_t w = tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, data + done, len - done);
-        tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
-        done += w;
-        if (w) {
-            until = esp_timer_get_time() + TX_WAIT_MS * 1000;
-        } else if (esp_timer_get_time() > until) {
-            break;      /* host stopped reading: drop the rest */
-        } else {
+    static uint8_t buf[512];
+    for (;;) {
+        size_t n = xStreamBufferReceive(s_tx, buf, sizeof(buf), pdMS_TO_TICKS(100));
+        /* Honour XOFF from the Amiga's serial.device. On a real UART the S3
+         * hardware does this; on USB we have to. Never wait forever: a lost XON
+         * must not wedge the link. */
+        int64_t until = esp_timer_get_time() + (int64_t)XOFF_MAX_MS * 1000;
+        while (n && g_status.xoff && !s_tx_flush && esp_timer_get_time() < until) {
             vTaskDelay(1);
         }
+        size_t done = 0;
+        while (done < n && !s_tx_flush && tud_mounted()) {
+            size_t w = tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, buf + done, n - done);
+            tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
+            done += w;
+            if (!w) {
+                vTaskDelay(1);      /* the Amiga is busy: it will read later */
+            }
+        }
+        g_status.usb_tx_bytes += done;
+        g_status.usb_tx_dropped += n - done;
+        if (s_tx_flush) {           /* the port was opened: start clean */
+            while (xStreamBufferReceive(s_tx, buf, sizeof(buf), 0) > 0) {}
+            tud_cdc_n_write_clear(0);
+            s_tx_flush = false;
+        }
     }
-    g_status.usb_tx_bytes += done;
-    g_status.usb_tx_dropped += len - done;
-    return (int)done;
+}
+
+/* Called from one task only. Takes a frame as a whole or not at all: half a
+ * frame costs the Amiga time and is of no use to it. */
+int serial_transport_write(const uint8_t *data, size_t len)
+{
+    static bool in_frame, skip;
+    if (!len) {
+        return 0;
+    }
+    size_t space = xStreamBufferSpacesAvailable(s_tx);
+    if (!in_frame) {
+        skip = !tud_mounted() || space < FRAME_MAX;
+    } else if (!skip && space < len + 1) {
+        skip = true;                                    /* cannot happen, but then */
+        xStreamBufferSend(s_tx, &(uint8_t){PPP_FLAG}, 1, 0);   /* close the half frame */
+    }
+    if (skip) {
+        g_status.usb_tx_dropped += len;
+    } else {
+        xStreamBufferSend(s_tx, data, len, 0);
+    }
+    in_frame = data[len - 1] != PPP_FLAG;
+    return (int)len;
 }
 
 static int transport_read(uint8_t *buf, size_t cap, TickType_t wait)

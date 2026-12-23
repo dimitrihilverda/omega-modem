@@ -101,6 +101,9 @@ static void on_ppp_status(void *arg, esp_event_base_t base,
         int ph = id - NETIF_PP_PHASE_OFFSET;
         if (ph >= 0 && ph < (int)(sizeof(s_phase_names) / sizeof(s_phase_names[0]))) {
             g_status.ppp_phase = s_phase_names[ph];
+            if (id == NETIF_PPP_PHASE_DEAD || id == NETIF_PPP_PHASE_ESTABLISH) {
+                g_status.ppp_up = false;    /* IP_EVENT_PPP_GOT_IP sets it again */
+            }
             ESP_LOGI(TAG, "PPP phase: %s", s_phase_names[ph]);
         }
     } else if (id != NETIF_PPP_ERRORNONE) {

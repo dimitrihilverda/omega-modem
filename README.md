@@ -122,6 +122,12 @@ MiamiDX then starts and connects with Workbench, and writes a report to `USB:int
 The `OMEGA-Modem` network stays on and its default password is public. Someone nearby could use it to change the
 Wi-Fi settings. You can build your own with another password: `idf.py menuconfig` > *OMEGA PPP Modem*.
 
+## Update over Wi-Fi
+
+Open the page on your home network, choose `omega-modem-app.bin` from the release under **Update**, and switch TheA1200
+off and on when it is done. Your settings stay. This works from the version that has the *Update* section; go there once with
+the web flasher. It is refused on the modem's own `OMEGA-Modem` network, whose password is public.
+
 ## For developers
 
 PPP runs over the USB-OTG unit of the ESP32-S3 with TinyUSB (303a:4001, CDC-ACM, `/dev/ttyACM0` on TheA1200), and the log goes to

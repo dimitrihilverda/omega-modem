@@ -7,7 +7,8 @@ flasher, so that an update leaves the saved settings alone."""
 import json, pathlib, shutil, sys, zipfile
 KIND, TITLE = 'modem', 'OMEGA Modem'
 # name, start, end (None: to the end); 0x9000-0xDFFF holds the settings and is never written
-PARTS = [('bootloader', 0, 0x8000), ('partitions', 0x8000, 0x9000), ('app', 0x10000, None)]
+PARTS = [('bootloader', 0, 0x8000), ('partitions', 0x8000, 0x9000), ('app', 0x10000, 0x310000),
+         ('otadata', 0x310000, 0x312000)]
 image, out, tag = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
 stick = pathlib.Path(__file__).resolve().parent.parent / 'stick'
 out.mkdir(parents=True, exist_ok=True)
@@ -18,7 +19,8 @@ shutil.copy(image, out / f'omega-{KIND}.merged.bin')
 parts = []
 for name, start, end in PARTS:
     chunk = data[start:end]
-    if name == 'bootloader': chunk = chunk.rstrip(b'\xff')
+    assert chunk, name
+    if name in ('bootloader', 'app'): chunk = chunk.rstrip(b'\xff')
     chunk += b'\xff' * (-len(chunk) % 16)
     file = f'omega-{KIND}-{name}.bin'
     (out / file).write_bytes(chunk)
