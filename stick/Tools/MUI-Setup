@@ -1,0 +1,21 @@
+; MUI-Setup: install MUI 3.8 from USB:Tools/MUI to Work:MUI
+; Start in a Shell with:  Execute USB:Tools/MUI-Setup
+FailAt 21
+Echo "Copying MUI to Work:MUI ..."
+Copy USB:Tools/MUI Work:MUI ALL CLONE QUIET
+Search >NIL: S:User-Startup "Assign MUI: Work:MUI" QUIET
+If WARN
+  Echo "Adding to S:User-Startup ..."
+  Echo >>S:User-Startup ";BEGIN MUI"
+  Echo >>S:User-Startup "Assign MUI: Work:MUI"
+  Echo >>S:User-Startup "Assign ADD LIBS: MUI:Libs"
+  Echo >>S:User-Startup "Assign ADD LOCALE: MUI:Locale"
+  Echo >>S:User-Startup ";END MUI"
+Else
+  Echo "S:User-Startup already has MUI, skipped."
+EndIf
+Assign MUI: Work:MUI
+Assign ADD LIBS: MUI:Libs
+Assign ADD LOCALE: MUI:Locale
+Version muimaster.library
+Echo "Done. MUI works now, and after a restart."

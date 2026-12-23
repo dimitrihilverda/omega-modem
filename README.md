@@ -1,0 +1,140 @@
+# OMEGA Modem
+
+Internet for the Workbench of TheA1200, over Wi-Fi. The board acts as a null modem on USB.
+On the Amiga side MiamiDX dials in with PPP; the board passes the traffic on to your Wi-Fi.
+
+[Install from your browser](https://retroshop.hilverda.eu/tools/omega-flasher) ·
+[Downloads](https://github.com/dimitrihilverda/omega-modem/releases) · [RetroShop](https://retroshop.hilverda.eu/projecten)
+
+See also [OMEGA-Floppy](https://github.com/dimitrihilverda/omega-floppy): a wireless floppy drive.
+
+Tested on a real TheA1200 on 22 December 2026 with an ESP32-S3 SuperMini: `MiamiPing` to the modem,
+to 1.1.1.1 and to aminet.net all answered.
+
+## What you need
+
+- An ESP32-S3 SuperMini and a USB-C **data** cable
+- TheA1200 with a USB stick that holds Retro Games' WHDLoad package (without it the carousel says that it is missing)
+- 2.4 GHz Wi-Fi
+
+## Manual
+
+### 1. Install the firmware
+
+Use the [web flasher](https://retroshop.hilverda.eu/tools/omega-flasher), or flash the merged image yourself:
+
+```
+esptool --chip esp32s3 write-flash 0x0 omega-modem.merged.bin
+```
+
+An ESP32-S3 SuperMini works; the same image is made for the Seeed XIAO ESP32-S3 (connect its antenna).
+If there is no serial port, hold **BOOT** while you plug the board in.
+
+### 2. Connect it to your Wi-Fi
+
+1. Power the board from any USB port.
+2. Join the Wi-Fi network **`OMEGA-Modem`**, password **`gotek1234`**.
+3. Open **http://192.168.4.1**, search for networks, choose yours, enter the password and save.
+
+The modem restarts. Its own network stays on, and the same page then shows the live status: Wi-Fi, PPP,
+bytes from and to the Amiga, and a log.
+
+### 3. Prepare the USB stick
+
+1. Start TheA1200's own Workbench once. That makes `thea1200_system.vhd` and `thea1200_work.vhd` on the stick.
+2. Unzip `omega-modem-stick.zip` to the root of the stick.
+3. Download these from [Aminet](https://aminet.net) and unpack them on your computer (7-Zip opens `.lha`):
+
+| File | Unpack to |
+|---|---|
+| `util/libs/mui38usr.lha` | `Tools/MUI/` |
+| `comm/tcp/MiamiDx10cmain.lha` and `comm/tcp/MiamiDx10c-MUI.lha` | `Tools/MiamiDx/` (so that `Tools/MiamiDx/MiamiDx10_Install/` exists) |
+
+MiamiDX is shareware. Without a key it runs as a demo that disconnects after an hour.
+
+### 4. Install MUI and MiamiDX
+
+Plug in the modem and the stick, and start **Media Access > Programs > Workbench + Internet**. Your stick is
+the disk `USB:`. Open a Shell and type:
+
+```
+Execute USB:Tools/MUI-Setup
+Execute USB:Tools/MiamiDx-Setup
+```
+
+These scripts replace the MUI 3.8 installer, which stops here with `COPYLIB: Can't open file ""`.
+
+### 5. Set up MiamiDX
+
+Start it with `Run Miami:MiamiDx`.
+
+| Page | Setting |
+|---|---|
+| Hardware | Type *Serial*, built-in serial driver, unit 0, 115200, **Xon/Xoff**, MTU 1500, **Use CD** on; under *Modem settings* turn **Null modem** on |
+| Dialer | A new dialer called `NULL`, everything else empty |
+| Interfaces | New: *PPP dial-out*, *Internet*, hardware SER, dialer NULL, IP and gateway dynamic, no authentication |
+
+DNS is filled in by the modem (1.1.1.1 and 1.0.0.1).
+
+Then go to **Interfaces** and press **Onl+GUI**. The *Online* button in the main window works only after that first time.
+Save with **Settings > Save as default**, or MiamiDX forgets the null modem and waits for `CONNECT`.
+
+### 6. Check it
+
+```
+MiamiPing 10.77.0.1      ; the modem itself
+MiamiPing 1.1.1.1        ; the internet
+MiamiPing aminet.net     ; names
+```
+
+### Optional: go online automatically
+
+```
+Copy USB:S/#? S:
+Echo >>S:User-Startup "Run >NIL: <NIL: Execute S:Internet-Start"
+```
+
+MiamiDX then starts and connects with Workbench, and writes a report to `USB:internet-log.txt`.
+`Execute S:Connect` connects again later. These scripts were tested in WinUAE, not yet on TheA1200.
+
+## Software that uses it
+
+| Program | Needs | Tried in WinUAE |
+|---|---|---|
+| AWeb 3.5 | ClassAct 3.3, AmiSSL 5 | http works; https failed on the sites tried |
+| AmiFTP | ClassAct 3.3, reqtools.library | starts |
+| AmigaAMP 3.35 | AHI 4.18, asyncio, mpega | starts; playing not tested |
+
+## If it does not work
+
+| What you see | What it means |
+|---|---|
+| Status page: *USB host not connected* | TheA1200 does not see the board. Try another port or cable |
+| *From Amiga* stays 0 | Did you start the *Workbench + Internet* item? TheA1200's normal Workbench has no serial port. Test with `Echo >SER: "hello"` |
+| Bytes arrive, but PPP stays in *establish* | MiamiDX is probably running a dial script: turn *Null modem* and *Use CD* on |
+| MiamiDX does not start at all | Leave JIT off in amiberry. With JIT on it did not start here |
+| *Dropped* keeps rising | The emulator is not reading the port |
+
+## Security
+
+The `OMEGA-Modem` network stays on and its default password is public. Someone nearby could use it to change the
+Wi-Fi settings. You can build your own with another password: `idf.py menuconfig` > *OMEGA PPP Modem*.
+
+## For developers
+
+PPP runs over the USB-Serial/JTAG unit of the ESP32-S3 (CDC-ACM, `/dev/ttyACM0` on TheA1200), and the log goes to
+UART0 (GPIO43/44) and the status page. In `idf.py menuconfig` you can choose a UART instead, for boards with a
+USB bridge chip. `tools/ppp_probe.py` checks from a PC whether the modem answers PPP.
+
+Build with ESP-IDF v6.0.1: `idf.py set-target esp32s3 && idf.py build && idf.py merge-bin -o omega-ppp-modem-merged.bin`;
+flash the result at `0x0`. `tools/package.py` makes the release files.
+
+## Credits and licence
+
+The PPP and NAT core comes from [DIYTechnologist/thea1200_esp_wifi](https://github.com/DIYTechnologist/thea1200_esp_wifi)
+(MIT, commit `331bfb2`). New here: native USB instead of a bridge chip, Wi-Fi setup on a web page, the status page
+and Xon/Xoff in software.
+The trick that makes the menu item comes from [szkrawcz/thea1200-real-floppy](https://github.com/szkrawcz/thea1200-real-floppy).
+
+MIT, see [LICENSE](LICENSE). This project is not affiliated with Retro Games Ltd. MUI, MiamiDX, Kickstart ROMs and
+Workbench are not included.
