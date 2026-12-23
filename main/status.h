@@ -15,6 +15,8 @@ typedef struct {
     volatile uint32_t usb_tx_dropped;  /* bytes dropped: host not reading */
     volatile uint32_t xoff_count;      /* XOFF bytes received from the Amiga */
     volatile bool     xoff;            /* currently held off by the Amiga */
+    volatile uint32_t baud;            /* line speed the emulator asked for */
+    volatile uint32_t rate;            /* bytes per second we send now */
     volatile bool     ppp_up;          /* IPCP done, peer has an address */
     volatile uint32_t ppp_sessions;    /* successful PPP sessions since boot */
     volatile int64_t  last_rx_us;      /* esp_timer time of the last RX byte */

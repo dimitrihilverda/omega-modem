@@ -92,6 +92,7 @@ static void on_line_state(int itf, cdcacm_event_t *event)
 
 static void on_line_coding(int itf, cdcacm_event_t *event)
 {
+    g_status.baud = event->line_coding_changed_data.p_line_coding->bit_rate;
     if (event->line_coding_changed_data.p_line_coding->bit_rate == LOADER_BAUD) {
         s_loader = true;
         xSemaphoreGive(s_rx);
@@ -137,25 +138,77 @@ bool serial_transport_host_connected(void)
 #define PPP_FLAG        0x7e            /* ends every frame, never inside one */
 
 
+/* How fast to send. When the Amiga says XOFF, thousands of bytes are already on
+ * their way in the buffers of USB, Linux and the emulator, and its own buffer
+ * overflows: lost packets, and seconds of silence in a stream. So stay just
+ * below what it can take: slower after every XOFF, then slowly faster again.
+ * Never faster than the line, because what does not fit piles up on the way. */
+#define RATE_MIN        2500            /* bytes per second */
+#define RATE_STEP       300             /* faster by this, every second */
+
+static uint32_t line_rate(void)
+{
+    uint32_t baud = g_status.baud;
+    return (baud >= 57600 ? baud : 115200) / 10;
+}
+
 static void tx_task(void *arg)
 {
     static uint8_t buf[512];
+    uint32_t rate = line_rate(), xoffs = 0;
+    int64_t last = esp_timer_get_time(), cut = 0, up = last;
+    float budget = 0;
     for (;;) {
         size_t n = xStreamBufferReceive(s_tx, buf, sizeof(buf), pdMS_TO_TICKS(100));
-        /* Honour XOFF from the Amiga's serial.device. On a real UART the S3
-         * hardware does this; on USB we have to. Never wait forever: a lost XON
-         * must not wedge the link. */
-        int64_t until = esp_timer_get_time() + (int64_t)XOFF_MAX_MS * 1000;
-        while (n && g_status.xoff && !s_tx_flush && esp_timer_get_time() < until) {
-            vTaskDelay(1);
-        }
         size_t done = 0;
+        int64_t held = 0;
         while (done < n && !s_tx_flush && tud_mounted()) {
-            size_t w = tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, buf + done, n - done);
-            tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
-            done += w;
-            if (!w) {
-                vTaskDelay(1);      /* the Amiga is busy: it will read later */
+            int64_t now = esp_timer_get_time();
+            if (g_status.xoff_count != xoffs) {
+                xoffs = g_status.xoff_count;
+                up = now;
+                if (now - cut > 500000) {       /* one cut for one overflow */
+                    cut = now;
+                    rate = rate * 7 / 10;
+                }
+            } else if (now - up > 1000000) {
+                up = now;
+                rate += RATE_STEP;
+            }
+            if (rate > line_rate()) {
+                rate = line_rate();
+            } else if (rate < RATE_MIN) {
+                rate = RATE_MIN;
+            }
+            g_status.rate = rate;
+            budget += (float)rate * (now - last) / 1e6f;
+            last = now;
+            float most = rate / 40.0f + 32;     /* what fits in 25 ms */
+            if (budget > most) {
+                budget = most;
+            }
+            /* Honour XOFF from the Amiga's serial.device. On a real UART the
+             * S3 hardware does this; on USB we have to. Never wait forever: a
+             * lost XON must not wedge the link. */
+            if (g_status.xoff) {
+                held = held ? held : now;
+                if (now - held < (int64_t)XOFF_MAX_MS * 1000) {
+                    budget = 0;
+                    vTaskDelay(1);
+                    continue;
+                }
+            } else {
+                held = 0;
+            }
+            size_t want = n - done < (size_t)budget ? n - done : (size_t)budget;
+            size_t w = want ? tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, buf + done, want) : 0;
+            if (w) {
+                tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
+                done += w;
+                budget -= w;
+            }
+            if (done < n) {
+                vTaskDelay(1);
             }
         }
         g_status.usb_tx_bytes += done;
@@ -163,6 +216,7 @@ static void tx_task(void *arg)
         if (s_tx_flush) {           /* the port was opened: start clean */
             while (xStreamBufferReceive(s_tx, buf, sizeof(buf), 0) > 0) {}
             tud_cdc_n_write_clear(0);
+            rate = line_rate();
             s_tx_flush = false;
         }
     }

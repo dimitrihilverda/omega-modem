@@ -104,6 +104,7 @@ static const char PAGE[] =
 "+row('From Amiga / to Amiga',s.rx+' / '+s.tx+' bytes')"
 "+row('Dropped (host was not reading)',s.dropped+' bytes')"
 "+row('XOFF received',s.xoff_count+(s.xoff?' (held now)':''))"
+"+row('Speed to the Amiga now',(s.rate/1024).toFixed(1)+' KB/s')"
 "+row('Last byte',s.last_rx<0?'nothing yet':s.last_rx+' s ago')"
 "+row('Uptime',s.uptime+' s');"
 "dot.title=s.wifi?'Wi-Fi '+s.rssi+' dBm':'';sig.textContent=s.wifi?s.rssi+' dBm':'';"
@@ -174,7 +175,7 @@ static esp_err_t h_status(httpd_req_t *req)
         "\",\"wifi\":%s,\"ip\":\"%s\",\"rssi\":%d,\"usb_host\":%s,"
         "\"ppp_up\":%s,\"peer\":\"%s\",\"phase\":\"%s\",\"sessions\":%lu,"
         "\"rx\":%lu,\"tx\":%lu,\"dropped\":%lu,\"xoff\":%s,\"xoff_count\":%lu,"
-        "\"last_rx\":%ld,\"heap\":%lu,\"uptime\":%lld,\"hex\":\"",
+        "\"last_rx\":%ld,\"baud\":%lu,\"rate\":%lu,\"heap\":%lu,\"uptime\":%lld,\"hex\":\"",
         wifi_manager_is_connected() ? "true" : "false", ip, wifi_manager_rssi(),
         serial_transport_host_connected() ? "true" : "false",
         g_status.ppp_up ? "true" : "false", CONFIG_THEA_PPP_PEER_IP,
@@ -183,6 +184,7 @@ static esp_err_t h_status(httpd_req_t *req)
         (unsigned long)g_status.usb_rx_bytes, (unsigned long)g_status.usb_tx_bytes,
         (unsigned long)g_status.usb_tx_dropped, g_status.xoff ? "true" : "false",
         (unsigned long)g_status.xoff_count, last,
+        (unsigned long)g_status.baud, (unsigned long)g_status.rate,
         (unsigned long)esp_get_free_heap_size(), (long long)(now / 1000000));
 
     uint8_t rx[256];
