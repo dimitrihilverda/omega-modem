@@ -30,6 +30,11 @@ CONFIG_LWIP_PPP_CHAP_SUPPORT=n
 CONFIG_LWIP_PPP_MSCHAP_SUPPORT=n
 CONFIG_LWIP_PPP_MPPE_SUPPORT=n
 CONFIG_LWIP_ENABLE_LCP_ECHO=y
+# Give up on a silent Amiga after 5 minutes, not 9 s: the emulator's menu (F10)
+# pauses it. A new session does not have to wait for this.
+CONFIG_LWIP_LCP_ECHOINTERVAL=5
+CONFIG_LWIP_LCP_MAXECHOFAILS=60
+CONFIG_LWIP_PPP_NOTIFY_PHASE_SUPPORT=y
 
 # --- Routing / NAPT ----------------------------------------------------------
 CONFIG_LWIP_IP_FORWARD=y

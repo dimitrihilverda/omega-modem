@@ -9,6 +9,8 @@
 #include "esp_netif_ppp.h"
 #include "esp_netif_net_stack.h"   /* esp_netif_get_netif_impl() */
 #include "esp_event.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_log.h"
 
 #include "lwip/netif.h"
@@ -49,6 +51,15 @@ static void ppp_rx(const uint8_t *data, size_t len, void *ctx)
     }
 }
 
+/* Listen for the next MiamiDX session, without a reboot. */
+static void listen_again(void)
+{
+    g_status.ppp_up = false;
+    g_status.xoff = false;
+    esp_netif_action_start(s_ppp, 0, 0, 0);
+    esp_netif_action_connected(s_ppp, 0, 0, 0);
+}
+
 static void on_ip_event(void *arg, esp_event_base_t base,
                         int32_t id, void *data)
 {
@@ -68,12 +79,7 @@ static void on_ip_event(void *arg, esp_event_base_t base,
         }
     } else if (id == IP_EVENT_PPP_LOST_IP) {
         ESP_LOGW(TAG, "PPP down; re-listening for peer");
-        g_status.ppp_up = false;
-        g_status.xoff = false;
-        /* Re-arm the passive server for the next MiamiDX session without a
-         * reboot or reflash. */
-        esp_netif_action_start(s_ppp, 0, 0, 0);
-        esp_netif_action_connected(s_ppp, 0, 0, 0);
+        listen_again();
     }
 }
 
@@ -87,14 +93,22 @@ static const char *const s_phase_names[] = {
 static void on_ppp_status(void *arg, esp_event_base_t base,
                           int32_t id, void *data)
 {
-    if (id >= NETIF_PP_PHASE_OFFSET) {
+    if (id == NETIF_PPP_CONNECT_FAILED) {
+        ESP_LOGW(TAG, "PPP could not listen; again in a moment");
+        vTaskDelay(pdMS_TO_TICKS(500));
+        listen_again();
+    } else if (id >= NETIF_PP_PHASE_OFFSET) {
         int ph = id - NETIF_PP_PHASE_OFFSET;
         if (ph >= 0 && ph < (int)(sizeof(s_phase_names) / sizeof(s_phase_names[0]))) {
             g_status.ppp_phase = s_phase_names[ph];
             ESP_LOGI(TAG, "PPP phase: %s", s_phase_names[ph]);
         }
     } else if (id != NETIF_PPP_ERRORNONE) {
-        ESP_LOGW(TAG, "PPP error %d", (int)id);
+        /* Only a plain hang-up gives IP_EVENT_PPP_LOST_IP. Every other end, such
+         * as a peer that stopped answering (9), arrives here, and without this
+         * the modem stayed deaf until the power went off. */
+        ESP_LOGW(TAG, "PPP ended with error %d; listening again", (int)id);
+        listen_again();
     }
 }
 
@@ -144,6 +158,7 @@ esp_err_t ppp_server_start(void)
     struct netif *nif = (struct netif *)esp_netif_get_netif_impl(s_ppp);
     ppp_pcb *pcb = (ppp_pcb *)nif->state;
     ppp_set_asyncmap(pcb, PPP_ASYNCMAP_XONXOFF);
+    pcb->settings.fsm_timeout_time = 2;     /* s; lwIP's own 6 makes a retry slow */
 
     ESP_ERROR_CHECK(esp_event_handler_instance_register(
         IP_EVENT, IP_EVENT_PPP_GOT_IP, on_ip_event, NULL, NULL));

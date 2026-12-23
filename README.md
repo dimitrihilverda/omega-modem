@@ -28,13 +28,15 @@ esptool --chip esp32s3 write-flash 0x0 omega-modem.merged.bin
 ```
 
 An ESP32-S3 SuperMini works; the same image is made for the Seeed XIAO ESP32-S3 (connect its antenna).
-If there is no serial port, hold **BOOT** while you plug the board in.
+If there is no serial port, or the board already runs OMEGA Modem, hold **BOOT** while you plug it in: the running modem
+no longer lets the computer reset it.
 
 ### 2. Connect it to your Wi-Fi
 
 1. Power the board from any USB port.
 2. Join the Wi-Fi network **`OMEGA-Modem`**, password **`gotek1234`**.
 3. Open **http://192.168.4.1**, search for networks, choose yours, enter the password and save.
+   From then on the page is also at **http://omega-modem.local** on your own network.
 
 The modem restarts. Its own network stays on, and the same page then shows the live status: Wi-Fi, PPP,
 bytes from and to the Amiga, and a log.
@@ -122,7 +124,7 @@ Wi-Fi settings. You can build your own with another password: `idf.py menuconfig
 
 ## For developers
 
-PPP runs over the USB-Serial/JTAG unit of the ESP32-S3 (CDC-ACM, `/dev/ttyACM0` on TheA1200), and the log goes to
+PPP runs over the USB-OTG unit of the ESP32-S3 with TinyUSB (303a:4001, CDC-ACM, `/dev/ttyACM0` on TheA1200), and the log goes to
 UART0 (GPIO43/44) and the status page. In `idf.py menuconfig` you can choose a UART instead, for boards with a
 USB bridge chip. `tools/ppp_probe.py` checks from a PC whether the modem answers PPP.
 
