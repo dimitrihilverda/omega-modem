@@ -106,12 +106,14 @@ static void tx_task(void *arg);
  * knows the number. A Linux that starts after us takes the order of the hub's
  * sockets. So when it has seen us we leave the bus and come back: the
  * OMEGA-Floppy does the same and is away until 7 s, so the first number is
- * free for us. */
+ * free for us. Not at once: a real Greaseweazle on the same hub, still to be
+ * numbered, would get the number we leave. */
 static void number_task(void *arg)
 {
     while (!tud_mounted()) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    vTaskDelay(pdMS_TO_TICKS(3000));
     if (!s_loader) {
         tud_disconnect();
         vTaskDelay(pdMS_TO_TICKS(RETURN_MS));
