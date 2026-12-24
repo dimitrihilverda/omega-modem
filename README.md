@@ -116,7 +116,18 @@ MiamiDX then starts and connects with Workbench, and writes a report to `USB:int
 | Bytes arrive, but PPP stays in *establish* | MiamiDX is probably running a dial script: turn *Null modem* and *Use CD* on |
 | MiamiDX does not start at all | Try it with JIT off in amiberry first. It has also run here with JIT on for both CPU and FPU, so JIT can be switched on again (F10) once it is online |
 | Downloads or radio stall for seconds | Use this version of the modem and `serial_direct=true` in the .cfg (it is in the supplied menu item). Without it the emulator throws away waiting data when the Amiga is busy |
+| Music or radio stutters | Use the current menu item: `cpu_throttle=-200` leaves the emulator time for sound, `sound_max_buff=4096` was the best buffer here (1024 crackled, 8192 stuttered). In AHI prefs a 14 bit stereo mode at 24000 Hz sounded clearly better than 8 bit |
+| It worked, and now *USB host not connected* or no answer with several boards plugged in | Switch TheA1200 off and on, and wait about 20 seconds in the carousel before you start the item. See *Together with other USB boards* |
 | *Dropped* keeps rising | The emulator is not reading the port |
+
+## Together with other USB boards
+
+The emulator knows a serial port only by its number, and Linux gives out the numbers in the order in which the boards appear.
+The menu item expects the modem on `/dev/ttyACM0`. So a few seconds after power-on the modem leaves the USB bus for a moment and
+comes back first. An [OMEGA-Floppy](https://github.com/dimitrihilverda/omega-floppy) with v0.20-beta or newer does the same and comes second.
+A real Greaseweazle on the same hub came third here.
+
+After switching TheA1200 on, wait about 20 seconds in the carousel. Switch it off and on again after you update or replug a board.
 
 ## Security
 
