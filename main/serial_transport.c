@@ -46,6 +46,7 @@ static void          *s_cb_ctx;
 /* When to appear on the bus, counted from power up. An OMEGA-Floppy on the same
  * TheA1200 comes at 4 s, so that the modem always gets the lowest number. */
 #define ATTACH_MS       1500
+#define RETURN_MS       4000    /* the OMEGA-Floppy: 7000 */
 /* A baud rate no Amiga program uses: into the loader, to flash without BOOT. */
 #define LOADER_BAUD     1234
 /* What may wait for the Amiga, see tx_task. */
@@ -101,6 +102,26 @@ static void on_line_coding(int itf, cdcacm_event_t *event)
 
 static void tx_task(void *arg);
 
+/* Linux numbers serial ports in the order they come, and the emulator only
+ * knows the number. A Linux that starts after us takes the order of the hub's
+ * sockets. So when it has seen us we leave the bus and come back: the
+ * OMEGA-Floppy does the same and is away until 7 s, so the first number is
+ * free for us. */
+static void number_task(void *arg)
+{
+    while (!tud_mounted()) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!s_loader) {
+        tud_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(RETURN_MS));
+        if (!s_loader) {
+            tud_connect();
+        }
+    }
+    vTaskDelete(NULL);
+}
+
 esp_err_t serial_transport_init(void)
 {
     s_rx = xSemaphoreCreateBinary();
@@ -121,6 +142,9 @@ esp_err_t serial_transport_init(void)
     };
     ESP_ERROR_CHECK(tinyusb_cdcacm_init(&acm));
     ESP_ERROR_CHECK(tinyusb_driver_install(&cfg));
+    if (xTaskCreate(number_task, "number", 2560, NULL, 5, NULL) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
     ESP_LOGI(TAG, "PPP on native USB (CDC-ACM)");
     return ESP_OK;
 }
