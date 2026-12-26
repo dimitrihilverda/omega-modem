@@ -20,6 +20,9 @@ typedef struct {
     volatile bool     ppp_up;          /* IPCP done, peer has an address */
     volatile uint32_t ppp_sessions;    /* successful PPP sessions since boot */
     volatile int64_t  last_rx_us;      /* esp_timer time of the last RX byte */
+    volatile bool     eth_live;        /* the network card is in use by Linux */
+    volatile uint32_t eth_rx_frames, eth_tx_frames, eth_dropped;
+    volatile uint32_t eth_rx_bytes, eth_tx_bytes;
     const char *volatile ppp_phase;    /* last PPP phase name */
 } modem_status_t;
 

@@ -5,6 +5,7 @@ idf_component_register(
         "serial_transport.c"
         "wifi_manager.c"
         "ppp_server.c"
+        "usb_ethernet.c"
         "web_portal.c"
         "status.c"
     INCLUDE_DIRS "."

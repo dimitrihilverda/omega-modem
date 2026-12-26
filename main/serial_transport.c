@@ -14,6 +14,7 @@
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tinyusb_cdc_acm.h"
+#include "usb_ethernet.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/usb_serial_jtag_reg.h"
 #else
@@ -124,6 +125,33 @@ static void number_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* Our own description of the device, because the library has none for a serial
+ * port and a network card together. The serial port comes first, as it always
+ * was. A Linux without the driver for the card just leaves that part alone. */
+enum { ITF_CDC, ITF_CDC_DATA, ITF_NET, ITF_NET_DATA, ITF_COUNT };
+enum { STR_LANG, STR_MAKER, STR_PRODUCT, STR_SERIAL, STR_CDC, STR_NET, STR_MAC, STR_COUNT };
+
+#if CONFIG_TINYUSB_NET_MODE_NCM
+#define NET_LEN TUD_CDC_NCM_DESC_LEN
+#else
+#define NET_LEN TUD_CDC_ECM_DESC_LEN
+#endif
+#define CONFIG_LEN (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + NET_LEN)
+static const uint8_t s_config[] = {
+    TUD_CONFIG_DESCRIPTOR(1, ITF_COUNT, 0, CONFIG_LEN, 0, 500),
+    TUD_CDC_DESCRIPTOR(ITF_CDC, STR_CDC, 0x81, 8, 0x02, 0x82, 64),
+#if CONFIG_TINYUSB_NET_MODE_NCM      /* the same card for Windows, to test on a PC */
+    TUD_CDC_NCM_DESCRIPTOR(ITF_NET, STR_NET, STR_MAC, 0x83, 64, 0x04, 0x84, 64, CFG_TUD_NET_MTU),
+#else
+    TUD_CDC_ECM_DESCRIPTOR(ITF_NET, STR_NET, STR_MAC, 0x83, 64, 0x04, 0x84, 64, CFG_TUD_NET_MTU),
+#endif
+};
+
+static void on_usb(tinyusb_event_t *event, void *arg)
+{
+    usb_ethernet_reset();
+}
+
 esp_err_t serial_transport_init(void)
 {
     s_rx = xSemaphoreCreateBinary();
@@ -135,7 +163,20 @@ esp_err_t serial_transport_init(void)
     if (left > 0) {
         vTaskDelay(pdMS_TO_TICKS(left));
     }
-    const tinyusb_config_t cfg = TINYUSB_DEFAULT_CONFIG();
+    ESP_ERROR_CHECK(usb_ethernet_init());
+    static const char *strings[STR_COUNT] = {
+        [STR_LANG]    = "\x09\x04",       /* English */
+        [STR_MAKER]   = CONFIG_TINYUSB_DESC_MANUFACTURER_STRING,
+        [STR_PRODUCT] = CONFIG_TINYUSB_DESC_PRODUCT_STRING,
+        [STR_SERIAL]  = NULL,             /* the library fills in the chip's number */
+        [STR_CDC]     = CONFIG_TINYUSB_DESC_CDC_STRING,
+        [STR_NET]     = "OMEGA Network",
+    };
+    strings[STR_MAC] = usb_ethernet_mac_string();
+    tinyusb_config_t cfg = TINYUSB_DEFAULT_CONFIG(on_usb);
+    cfg.descriptor.full_speed_config = s_config;
+    cfg.descriptor.string = strings;
+    cfg.descriptor.string_count = STR_COUNT;
     const tinyusb_config_cdcacm_t acm = {
         .cdc_port = TINYUSB_CDC_ACM_0,
         .callback_rx = on_rx,
@@ -222,7 +263,7 @@ static void tx_task(void *arg)
                 held = held ? held : now;
                 if (now - held < (int64_t)XOFF_MAX_MS * 1000) {
                     budget = 0;
-                    vTaskDelay(1);
+                    vTaskDelay(pdMS_TO_TICKS(10));
                     continue;
                 }
             } else {
@@ -236,7 +277,7 @@ static void tx_task(void *arg)
                 budget -= w;
             }
             if (done < n) {
-                vTaskDelay(1);
+                vTaskDelay(pdMS_TO_TICKS(10));
             }
         }
         g_status.usb_tx_bytes += done;

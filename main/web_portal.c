@@ -1,6 +1,7 @@
 #include "web_portal.h"
 #include "configuration.h"
 #include "serial_transport.h"
+#include "usb_ethernet.h"
 #include "status.h"
 #include "wifi_manager.h"
 #include "sdkconfig.h"
@@ -105,10 +106,12 @@ static const char PAGE[] =
 "+row('Dropped (host was not reading)',s.dropped+' bytes')"
 "+row('XOFF received',s.xoff_count+(s.xoff?' (held now)':''))"
 "+row('Speed to the Amiga now',(s.rate/1024).toFixed(1)+' KB/s')"
+"+row('USB network card',s.eth?(s.eth_peer?'in use, Linux = '+s.eth_peer:'found by Linux, no address yet'):'not in use (needs network drivers in Linux)',s.eth_peer?'ok':'')"
+"+(s.eth?row('From / to Linux',s.eth_rx+' / '+s.eth_tx+' bytes'+(s.eth_dropped?', '+s.eth_dropped+' packets dropped':'')):'')"
 "+row('Last byte',s.last_rx<0?'nothing yet':s.last_rx+' s ago')"
 "+row('Uptime',s.uptime+' s');"
 "dot.title=s.wifi?'Wi-Fi '+s.rssi+' dBm':'';sig.textContent=s.wifi?s.rssi+' dBm':'';"
-"dot.className=s.wifi?'on':'';sub.innerHTML='TheA1200 &middot; '+(s.ppp_up?'Amiga online':s.wifi?'waiting for the Amiga':'no Wi-Fi');"
+"dot.className=s.wifi?'on':'';sub.innerHTML='TheA1200 &middot; '+(s.ppp_up||s.eth_peer?'Amiga online':s.wifi?'waiting for the Amiga':'no Wi-Fi');"
 "ver.textContent=s.version;st.innerHTML=h;hex.textContent=s.hex;log.textContent=s.log;log.scrollTop=1e9}catch(e){}}"
 "async function scan(){nets.innerHTML='<option>Searching&hellip;</option>';"
 "try{const l=await(await fetch('/scan')).json();nets.innerHTML='<option value=\"\">Choose a network ('+l.length+')</option>'+"
@@ -175,6 +178,7 @@ static esp_err_t h_status(httpd_req_t *req)
         "\",\"wifi\":%s,\"ip\":\"%s\",\"rssi\":%d,\"usb_host\":%s,"
         "\"ppp_up\":%s,\"peer\":\"%s\",\"phase\":\"%s\",\"sessions\":%lu,"
         "\"rx\":%lu,\"tx\":%lu,\"dropped\":%lu,\"xoff\":%s,\"xoff_count\":%lu,"
+        "\"eth\":%s,\"eth_peer\":\"%s\",\"eth_rx\":%lu,\"eth_tx\":%lu,\"eth_rx_n\":%lu,\"eth_tx_n\":%lu,\"eth_dropped\":%lu,"
         "\"last_rx\":%ld,\"baud\":%lu,\"rate\":%lu,\"heap\":%lu,\"uptime\":%lld,\"hex\":\"",
         wifi_manager_is_connected() ? "true" : "false", ip, wifi_manager_rssi(),
         serial_transport_host_connected() ? "true" : "false",
@@ -183,7 +187,11 @@ static esp_err_t h_status(httpd_req_t *req)
         (unsigned long)g_status.ppp_sessions,
         (unsigned long)g_status.usb_rx_bytes, (unsigned long)g_status.usb_tx_bytes,
         (unsigned long)g_status.usb_tx_dropped, g_status.xoff ? "true" : "false",
-        (unsigned long)g_status.xoff_count, last,
+        (unsigned long)g_status.xoff_count,
+        g_status.eth_live ? "true" : "false", usb_ethernet_peer(),
+        (unsigned long)g_status.eth_rx_bytes, (unsigned long)g_status.eth_tx_bytes,
+        (unsigned long)g_status.eth_rx_frames, (unsigned long)g_status.eth_tx_frames,
+        (unsigned long)g_status.eth_dropped, last,
         (unsigned long)g_status.baud, (unsigned long)g_status.rate,
         (unsigned long)esp_get_free_heap_size(), (long long)(now / 1000000));
 

@@ -52,3 +52,9 @@ CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 # --- Flash -------------------------------------------------------------------
 # 4 MB image: runs on the SuperMini (4 MB) and the XIAO (8 MB) alike.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# --- USB network card --------------------------------------------------------
+# Beside the serial port, for a TheA1200 with network drivers in its Linux.
+CONFIG_TINYUSB_NET_MODE_ECM_RNDIS=y
+# A frame of 1514 bytes takes 1.5 ms on USB: waiting in steps of 10 ms is too coarse.
+CONFIG_FREERTOS_HZ=1000
