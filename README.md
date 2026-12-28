@@ -129,6 +129,20 @@ A real Greaseweazle on the same hub came third here.
 
 After switching TheA1200 on, wait about 20 seconds in the carousel. Switch it off and on again after you update or replug a board.
 
+## USB network card (new in v1.6-beta, for people who like to experiment)
+
+Beside the serial port the board now also shows up as a USB network card (CDC-ECM, "OMEGA Network"). The emulated
+serial port gives about 11 KB per second. The network card skips it: copying files from a laptop to my own TheA1200
+ran at 150 to 700 KB per second over the same Wi-Fi.
+
+**TheA1200 has no drivers for a network card out of the box, and they are not in this download yet.** Its Linux
+then ignores the card and you use the modem as before; nothing changes in MiamiDX. The status page says
+*not in use* behind *USB network card*.
+
+With `cdc_ether` and `usbnet` for TheA1200's own kernel loaded, the board gives Linux an address in 10.78.0.x by
+DHCP and passes its traffic on over Wi-Fi. Amiga programs then use the emulator's own bsdsocket.library
+(`bsdsocket_emu=true`), without MiamiDX.
+
 ## Security
 
 The `OMEGA-Modem` network stays on and its default password is public. Someone nearby could use it to change the
