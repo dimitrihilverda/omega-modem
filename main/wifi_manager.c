@@ -47,6 +47,10 @@ static void on_ip_event(void *arg, esp_event_base_t base,
     if (id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
         ESP_LOGI(TAG, "Wi-Fi up, address " IPSTR, IP2STR(&e->ip_info.ip));
+        wifi_ap_record_t r;
+        if (esp_wifi_sta_get_ap_info(&r) == ESP_OK) {
+            ESP_LOGI(TAG, "Access point ..%02x%02x, channel %d, %d dBm", r.bssid[4], r.bssid[5], r.primary, r.rssi);
+        }
         s_got_ip = true;
     }
 }
