@@ -129,19 +129,26 @@ A real Greaseweazle on the same hub came third here.
 
 After switching TheA1200 on, wait about 20 seconds in the carousel. Switch it off and on again after you update or replug a board.
 
-## USB network card (new in v1.6-beta, for people who like to experiment)
+## Fast internet: the USB network card (since v1.6-beta)
 
-Beside the serial port the board now also shows up as a USB network card (CDC-ECM, "OMEGA Network"). The emulated
-serial port gives about 11 KB per second. The network card skips it: copying files from a laptop to my own TheA1200
-ran at 150 to 700 KB per second over the same Wi-Fi.
+Beside the serial port the board also shows up as a USB network card (CDC-ECM, "OMEGA Network"). The emulated
+serial port gives about 11 KB per second. The network card skips it and reaches 0.3 to 0.5 MB per second on my own
+TheA1200, depending on the Wi-Fi.
 
-**TheA1200 has no drivers for a network card out of the box, and they are not in this download yet.** Its Linux
-then ignores the card and you use the modem as before; nothing changes in MiamiDX. The status page says
-*not in use* behind *USB network card*.
+TheA1200 has no drivers for a network card out of the box. **OMEGA-net** brings them:
 
-With `cdc_ether` and `usbnet` for TheA1200's own kernel loaded, the board gives Linux an address in 10.78.0.x by
-DHCP and passes its traffic on over Wi-Fi. Amiga programs then use the emulator's own bsdsocket.library
-(`bsdsocket_emu=true`), without MiamiDX.
+1. You need [OMEGA Carousel](https://retroshop.hilverda.eu/tools/omega-carousel/) 0.9.4 or newer on your USB stick, and
+   this modem with v1.6-beta or newer, connected to your Wi-Fi.
+2. Unzip `omega-net-0.1-beta.zip` ([release](https://github.com/dimitrihilverda/omega-modem/releases/tag/omega-net-0.1-beta))
+   and copy the folders `OMEGA-net` and `Programs` to the stick, next to the folder `OMEGA-car`.
+3. Switch TheA1200 off and on and start OMEGA Carousel. At the top right, *Internet* turns green.
+4. Press F3 and start *Workbench + Fast Internet*. It uses TheA1200's own Workbench on your stick, so start that one once
+   before. You do not need MiamiDX: Amiga programs use the emulator's own bsdsocket.library. For a set-up of your own, add
+   `bsdsocket_emu=true` to its .cfg file.
+
+The drivers are loaded into memory, nothing is written to TheA1200 itself. Tested on one TheA1200 with firmware 1.0.5. The
+source is in [omega-net](omega-net) (GPL version 2). Without the drivers TheA1200 ignores the card and you use the modem as
+before; the status page then says *not in use* behind *USB network card*.
 
 ## Security
 
@@ -170,5 +177,5 @@ The PPP and NAT core comes from [DIYTechnologist/thea1200_esp_wifi](https://gith
 and Xon/Xoff in software.
 The trick that makes the menu item comes from [szkrawcz/thea1200-real-floppy](https://github.com/szkrawcz/thea1200-real-floppy).
 
-MIT, see [LICENSE](LICENSE). This project is not affiliated with Retro Games Ltd. MUI, MiamiDX, Kickstart ROMs and
+MIT, see [LICENSE](LICENSE). The folder `omega-net` is GPL version 2, like the Linux it is built from. This project is not affiliated with Retro Games Ltd. MUI, MiamiDX, Kickstart ROMs and
 Workbench are not included.

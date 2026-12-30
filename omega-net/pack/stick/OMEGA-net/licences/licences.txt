@@ -1,0 +1,12 @@
+What is in this folder and under which licence:
+
+ipv4.ko, mii.ko, usbnet.ko, cdc_ether.ko
+  Drivers of Linux 3.10.65, GPL version 2 (GPL-2.0.txt). Built from the open
+  kernel source for the Allwinner H6 with a small file of our own around it.
+busybox
+  BusyBox 1.36.1, GPL version 2, unchanged source.
+net.sh, start.sh
+  By OmegaWare, GPL version 2.
+
+The complete source with the build scripts is in the archive
+"OMEGA-net source" next to the download.

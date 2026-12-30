@@ -1,0 +1,11 @@
+# private: taken from the machine itself
+work/Image
+work/kallsyms.txt
+work/syms.txt
+work/joined.txt
+# made by the scripts
+out/
+pack/*.zip
+test/splice
+__pycache__/
+*.pyc
